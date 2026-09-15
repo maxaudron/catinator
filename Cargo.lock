@@ -161,6 +161,7 @@ dependencies = [
  "futures",
  "irc",
  "irc-proto",
+ "lazy_static",
  "mockito",
  "rand",
  "regex",

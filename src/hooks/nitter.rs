@@ -7,7 +7,9 @@ use regex::Regex;
 static RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"https:\/\/(?:twitter|x)\.com\/(\S+?)(?:\s|$)").unwrap());
 
-const URL: &str = "https://xcancel.com/";
+lazy_static::lazy_static! {
+    static ref URL: String = std::env::var("CATINATOR_NITTER_URL").unwrap_or("https://nitter.meowing.monster/".to_string());
+}
 
 pub fn nitter(bot: &crate::Bot, msg: Message) -> Result<()> {
     if let Command::PRIVMSG(_, text) = msg.command.clone() {
@@ -18,10 +20,12 @@ pub fn nitter(bot: &crate::Bot, msg: Message) -> Result<()> {
             .context("failed to get path capture group")?
             .as_str();
 
+        let url = &*URL;
+
         bot.send_privmsg(
             msg.response_target()
                 .context("failed to get response target")?,
-            format!("get cancled {URL}{path}").as_str(),
+            format!("get cancled {url}{path}").as_str(),
         )?;
     }
 
