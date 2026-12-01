@@ -68,7 +68,7 @@ impl Parse for Item {
                 }),
                 _ => Err(input.error(format!(
                     "expected one of: command, hook or matcher not {}",
-                    item.to_string()
+                    item
                 ))),
             }
         } else {
@@ -221,7 +221,7 @@ impl Parse for Hook {
            , SAMODE, SANICK, SAPART, SAQUIT, NICKSERV, CHANSERV, OPERSERV
            , BOTSERV, HOSTSERV, MEMOSERV, CAP, AUTHENTICATE, ACCOUNT
            , METADATA, MONITOR, BATCH, CHGHOST, Response, Raw not {}",
-                    kind.to_string()
+                    kind
                 )))
             }
         }

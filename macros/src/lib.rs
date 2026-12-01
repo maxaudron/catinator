@@ -14,7 +14,7 @@ fn generate_help(items: &Items) -> proc_macro2::TokenStream {
         if let Item::Command(command) = x {
             let help = command.help();
             Some(quote! {
-                bot.send_notice(target, #help).unwrap();
+                bot.send_notice(target, #help)?;
             })
         } else {
             None
@@ -25,7 +25,7 @@ fn generate_help(items: &Items) -> proc_macro2::TokenStream {
         if let Item::Matcher(matcher) = x {
             let help = matcher.help();
             Some(quote! {
-                bot.send_notice(target, #help).unwrap();
+                bot.send_notice(target, #help)?;
             })
         } else {
             None
@@ -36,26 +36,33 @@ fn generate_help(items: &Items) -> proc_macro2::TokenStream {
         if let Item::Hook(hook) = x {
             let help = hook.help();
             Some(quote! {
-                bot.send_notice(target, #help).unwrap();
+                bot.send_notice(target, #help)?;
             })
         } else {
             None
         }
     });
 
-    let gen = quote! {
-        let target = message.source_nickname().unwrap();
+    quote! {
+        fn help(bot: &catinator::Bot, msg: &irc::client::prelude::Message) -> anyhow::Result<()> {
+            let target = msg.source_nickname().ok_or(catinator::BotError::NoNickname)?;
 
-        bot.send_notice(target, "COMMANDS:").unwrap();
-        #(#command_help)*
+            bot.send_notice(target, "COMMANDS:")?;
+            #(#command_help)*
 
-        bot.send_notice(target, "MATCHERS:").unwrap();
-        #(#matcher_help)*
+            bot.send_notice(target, "MATCHERS:")?;
+            #(#matcher_help)*
 
-        bot.send_notice(target, "HOOKS:").unwrap();
-        #(#hook_help)*
-    };
-    gen.into()
+            bot.send_notice(target, "HOOKS:")?;
+            #(#hook_help)*
+            Ok(())
+        }
+
+        match help(&bot, &message) {
+            Ok(_) => (),
+            Err(err) => tracing::error!("failed to show help: {err}"),
+        }
+    }
 }
 
 /// Main entrypoint to the bot
@@ -188,38 +195,45 @@ pub fn catinator(tokens: TokenStream) -> TokenStream {
         info!("starting main event loop");
         let mut stream = bot.irc_client.stream().unwrap();
 
-        while let Some(message) = stream.next().await.transpose().unwrap() {
-            trace!("{:?}", message);
+        while let Some(message) = stream.next().await {
+            match message {
+                Ok(message) => {
+                    trace!("{:?}", message);
 
-            let command = message.clone().command;
+                    let command = message.clone().command;
 
-            #(#hooks)*
+                    #(#hooks)*
 
-            match &command {
-                Command::PRIVMSG(_target, text) => {
-                    let mut word = match text.split_ascii_whitespace().next() {
-                        Some(word) => word.chars(),
-                        None => continue,
-                    };
-                    let prefix = word.next().unwrap();
-                    let rest: String = word.collect();
+                    match &command {
+                        Command::PRIVMSG(_target, text) => {
+                            let mut word = match text.split_ascii_whitespace().next() {
+                                Some(word) => word.chars(),
+                                None => continue,
+                            };
 
-                    if prefix == bot.config.settings.prefix {
-                        if "help" == rest {
-                            #help
+                            if let Some(prefix) = word.next() {
+                                let rest: String = word.collect();
+
+                                if prefix == bot.config.settings.prefix {
+                                    if "help" == rest {
+                                        #help
+                                    }
+
+                                    #(#commands)*
+                                } else {
+                                    #(#matchers)*
+                                }
+                            }
                         }
-
-                        #(#commands)*
-                    } else {
-                        #(#matchers)*
+                        _ => (),
                     }
-                }
-                _ => (),
+                },
+                Err(err) => tracing::error!("failed to parse message: {err}"),
             }
         }
     };
 
-    return gen.into();
+    gen.into()
 }
 
 /// Match on a privmsg and execute the function block on it
@@ -233,7 +247,7 @@ pub fn catinator(tokens: TokenStream) -> TokenStream {
 /// # pub fn hook(bot: &catinator::Bot, msg: Message) -> Result<()> {
 /// privmsg!(msg, {
 ///     bot.send_privmsg(
-///         msg.response_target().unwrap(),
+///         msg.response_target().ok_or(catinator::BotError::NoResponseTarget)?,
 ///         "bla",
 ///     )?;
 /// })
@@ -257,5 +271,5 @@ pub fn privmsg(tokens: TokenStream) -> TokenStream {
             _ => Ok(()),
         }
     };
-    return gen.into();
+    gen.into()
 }

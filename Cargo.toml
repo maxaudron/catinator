@@ -2,7 +2,7 @@
 name = "catinator"
 version = "1.9.0"
 authors = ["Max Audron <audron@cocaine.farm>"]
-edition = "2018"
+edition = "2024"
 
 license = "ISC"
 description = "High Level IRC Bot library and instance"
