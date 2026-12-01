@@ -1,4 +1,4 @@
-use std::{borrow::Cow, str::Chars};
+use std::{borrow::Cow, fmt::Display, str::Chars};
 
 use bitflags::bitflags;
 use regex::Regex;
@@ -30,23 +30,27 @@ pub enum ParseError {
     InvalidFlag,
     #[error(transparent)]
     InvalidRegex(#[from] regex::Error),
+    #[error("no next character found")]
+    NoNextChar,
 }
 
 impl Command {
     pub fn from_str(input: &str) -> Result<Command, ParseError> {
         let mut chars = input.chars();
 
-        if chars.next().unwrap() == 's' && chars.next().unwrap() == '/' {
+        if chars.next().ok_or(ParseError::NoNextChar)? == 's'
+            && chars.next().ok_or(ParseError::NoNextChar)? == '/'
+        {
             let left = Command::parse_segment(&mut chars)?;
             let right = Command::parse_segment(&mut chars)?.bold();
             let flags = Flags::from_chars(&mut chars)?;
 
-            let left = Regex::new(&format!("(?{}){}", flags.to_string(), left))
-                .map_err(|err| ParseError::InvalidRegex(err))?;
+            let left = Regex::new(&format!("(?{}){}", flags, left))
+                .map_err(ParseError::InvalidRegex)?;
 
-            return Ok(Command { left, right, flags });
+            Ok(Command { left, right, flags })
         } else {
-            return Err(ParseError::NotSedCommand);
+            Err(ParseError::NotSedCommand)
         }
     }
 
@@ -59,14 +63,16 @@ impl Command {
             let s = chars.next();
             let slash = chars.next();
 
-            if s.is_some() && slash.is_some() {
-                if s.unwrap() == 's' && slash.unwrap() == '/' {
+            if let Some(s) = s
+                && let Some(slash) = slash
+            {
+                if s == 's' && slash == '/' {
                     let left = Command::parse_segment(&mut chars)?;
                     let right = Command::parse_segment(&mut chars)?.bold();
                     let flags = Flags::from_chars(&mut chars)?;
 
-                    let left = Regex::new(&format!("(?{}){}", flags.to_string(), left))
-                        .map_err(|err| ParseError::InvalidRegex(err))?;
+                    let left = Regex::new(&format!("(?{}){}", flags, left))
+                        .map_err(ParseError::InvalidRegex)?;
 
                     commands.push(Command { left, right, flags });
                 } else {
@@ -84,11 +90,11 @@ impl Command {
         let mut last_char = '/';
         let mut output = String::new();
 
-        while let Some(c) = chars.next() {
+        for c in chars.by_ref() {
             if c == '/' && last_char != '\\' {
                 break;
             } else if c == '/' && last_char == '\\' {
-                output.pop().unwrap();
+                output.pop().ok_or(ParseError::NoNextChar)?;
             }
 
             output.push(c);
@@ -99,15 +105,11 @@ impl Command {
     }
 
     pub fn execute(self, target: &str) -> Cow<'_, str> {
-        let result: Cow<str>;
-
         if self.flags.contains(Flags::GLOBAL) {
-            result = self.left.replace_all(target, self.right);
+            self.left.replace_all(target, self.right)
         } else {
-            result = self.left.replace(target, self.right);
+            self.left.replace(target, self.right)
         }
-
-        return result;
     }
 
     pub fn regex(&self) -> &Regex {
@@ -131,50 +133,50 @@ bitflags! {
     }
 }
 
-impl Flags {
-    pub fn to_string(&self) -> String {
-        let mut result = String::new();
-
-        result.push('m');
+impl Display for Flags {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "m")?;
 
         if self.contains(Flags::CASE_INSENSITIVE) {
-            result.push('i');
+            write!(f, "i")?;
         }
 
         if self.contains(Flags::SINGLE_LINE) {
-            result.push('s');
+            write!(f, "s")?;
         }
 
         if self.contains(Flags::UNGREEDY) {
-            result.push('U');
+            write!(f, "U")?;
         }
 
         if self.contains(Flags::EXTENDED) {
-            result.push('x');
+            write!(f, "x")?;
         }
 
-        return result;
+        Ok(())
     }
+}
 
+impl Flags {
     pub fn from_chars(chars: &mut Chars) -> Result<Flags, ParseError> {
         let mut flags: Flags = Flags::empty();
 
-        while let Some(c) = chars.next() {
+        for c in chars.by_ref() {
             match c {
                 'g' => {
-                    flags = flags | Flags::GLOBAL;
+                    flags |= Flags::GLOBAL;
                 }
                 'i' => {
-                    flags = flags | Flags::CASE_INSENSITIVE;
+                    flags |= Flags::CASE_INSENSITIVE;
                 }
                 's' => {
-                    flags = flags | Flags::SINGLE_LINE;
+                    flags |= Flags::SINGLE_LINE;
                 }
                 'U' => {
-                    flags = flags | Flags::UNGREEDY;
+                    flags |= Flags::UNGREEDY;
                 }
                 'x' => {
-                    flags = flags | Flags::EXTENDED;
+                    flags |= Flags::EXTENDED;
                 }
                 ';' => return Ok(flags),
                 _ => return Err(ParseError::InvalidFlag),

@@ -17,10 +17,12 @@
 //! x     ignore whitespace and allow line comments (starting with `#`)
 //! ```
 
-use anyhow::{anyhow, bail, Context, Result};
+use anyhow::{Context, Result, anyhow, bail};
 use irc::client::prelude::*;
 
 use std::collections::HashMap;
+
+use crate::BotError;
 
 #[allow(dead_code)]
 mod parser;
@@ -30,6 +32,12 @@ static LOG_MAX_SIZE: usize = 10000;
 thread_local!(static RE: regex::Regex = regex::Regex::new(r"^s/").unwrap());
 
 pub struct Sed(HashMap<String, Vec<(String, String)>>);
+
+impl Default for Sed {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 
 impl Sed {
     pub fn new() -> Sed {
@@ -51,11 +59,21 @@ impl Sed {
                     if log.len() >= LOG_MAX_SIZE {
                         let _ = log.remove(0);
                     }
-                    log.push((msg.source_nickname().unwrap().to_string(), text))
+                    log.push((
+                        msg.source_nickname()
+                            .ok_or(BotError::NoNickname)?
+                            .to_string(),
+                        text,
+                    ))
                 }
                 None => {
                     let mut log = Vec::with_capacity(LOG_MAX_SIZE);
-                    log.push((msg.source_nickname().unwrap().to_string(), text));
+                    log.push((
+                        msg.source_nickname()
+                            .ok_or(BotError::NoNickname)?
+                            .to_string(),
+                        text,
+                    ));
                     self.0.insert(target, log);
                 }
             }
@@ -65,11 +83,11 @@ impl Sed {
 
     pub fn replace(&mut self, bot: &crate::Bot, msg: Message) -> Result<()> {
         match self.find_and_replace(&msg) {
-            Ok(res) => match bot.send_privmsg(msg.response_target().unwrap(), res.as_str()) {
+            Ok(res) => match bot.send_privmsg(msg.response_target().ok_or(BotError::NoResponseTarget)?, res.as_str()) {
                 Ok(_) => Ok(()),
                 Err(_) => bail!(
                     "failed to send message: \"{:?}\" to channel: {:?}",
-                    msg.response_target().unwrap(),
+                    msg.response_target().ok_or(BotError::NoResponseTarget)?,
                     res
                 ),
             },

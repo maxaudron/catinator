@@ -44,6 +44,7 @@ pub mod util;
 
 // Rexport of the catinator proc macros
 pub use macros::catinator;
+use thiserror::Error;
 
 /// The struct handling bot actions and configuration
 pub struct Bot {
@@ -139,4 +140,14 @@ impl Bot {
     ) -> std::result::Result<(), irc::error::Error> {
         self.irc_client.send_action(target, message)
     }
+}
+
+#[derive(Error, Debug)]
+pub enum BotError {
+    #[error("no response target was found for message")]
+    NoResponseTarget,
+    #[error("no nickname was found for message")]
+    NoNickname,
+
+
 }

@@ -16,20 +16,21 @@ pub use nitter::*;
 pub use pet::*;
 pub use shifty_eyes::*;
 
+use crate::BotError;
+
 pub mod sed;
 pub mod wolfram_alpha;
 
 /// Replies with some information about the bot
 pub fn about(bot: &crate::Bot, msg: Message) -> Result<()> {
     bot.send_privmsg(
-        msg.response_target().unwrap(),
+        msg.response_target().ok_or(BotError::NoResponseTarget)?,
         &format!(
             "{name} is {name} - https://gitlab.com/cocainefarm/gnulag/catinator",
             name = bot.config.user.nickname
         )
         .to_string(),
-    )
-    .unwrap();
+    )?;
 
     Ok(())
 }
@@ -39,31 +40,28 @@ const ENGINE: engine::GeneralPurpose =
 
 /// Listen to AUTHENTICATE messages and perform SASL authentication
 pub fn sasl(bot: &crate::Bot, msg: Message) -> Result<()> {
-    match msg.command {
-        Command::AUTHENTICATE(text) => {
-            use sasl::client::mechanisms::Plain;
-            use sasl::client::Mechanism;
-            use sasl::common::Credentials;
+    if let Command::AUTHENTICATE(text) = msg.command {
+        use sasl::client::mechanisms::Plain;
+        use sasl::client::Mechanism;
+        use sasl::common::Credentials;
 
-            if text == "+" {
-                let creds = Credentials::default()
-                    .with_username(bot.config.clone().user.username)
-                    .with_password(bot.config.clone().user.password.unwrap());
+        if text == "+" {
+            let creds = Credentials::default()
+                .with_username(bot.config.clone().user.username)
+                .with_password(bot.config.clone().user.password.unwrap());
 
-                let mut mechanism = Plain::from_credentials(creds)?;
+            let mut mechanism = Plain::from_credentials(creds)?;
 
-                let initial_data = mechanism.initial();
+            let initial_data = mechanism.initial();
 
-                bot.irc_client.send_sasl(ENGINE.encode(initial_data))?;
-                bot.irc_client.send(Command::CAP(
-                    None,
-                    irc_proto::command::CapSubCommand::END,
-                    None,
-                    None,
-                ))?;
-            }
+            bot.irc_client.send_sasl(ENGINE.encode(initial_data))?;
+            bot.irc_client.send(Command::CAP(
+                None,
+                irc_proto::command::CapSubCommand::END,
+                None,
+                None,
+            ))?;
         }
-        _ => (),
     }
 
     Ok(())
